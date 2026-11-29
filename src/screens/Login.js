@@ -1,3 +1,4 @@
+import { signInWithGoogle } from "../lib/googleSignIn";
 import { useState } from "react";
 import { View, Text, TextInput, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,6 +24,14 @@ export default function Login() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleGoogle() {
+    setError("");
+    setSubmitting(true);
+    try { await signInWithGoogle(); }
+    catch (err) { setError(err.message); }
+    finally { setSubmitting(false); }
   }
 
   return (
@@ -68,6 +77,9 @@ export default function Login() {
               disabled={submitting || !email || !password}
               style={{ marginTop: 18 }}
             />
+
+            <Text style={{ textAlign: "center", color: colors.faint, marginVertical: 14 }}>or</Text>
+            <Button title="Continue with Google" outline onPress={handleGoogle} disabled={submitting} />
 
             <Text style={s.footer}>
               Authorized students, teachers, and administrators only. Contact your administrator if you need an account.
