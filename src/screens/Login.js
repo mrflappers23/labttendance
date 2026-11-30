@@ -40,7 +40,7 @@ export default function Login() {
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
           <View style={s.card}>
             <View style={s.logo}><Text style={s.logoText}>L</Text></View>
-            <Text style={s.title}>Welcome to LabTrack</Text>
+            <Text style={s.title}>Welcome to Labttendance</Text>
             <Text style={s.sub}>Laboratory Attendance Management System</Text>
 
             <Text style={s.label}>School Email</Text>

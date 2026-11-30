@@ -3,11 +3,15 @@ import { useAuth } from "../auth/AuthContext";
 import { colors } from "../theme";
 import Tabs from "./Tabs";
 import Login from "../screens/Login";
-import { LoadingScreen, AccessPending, RoleLanding, NoAccess } from "../screens/StatusScreens";
+import { LoadingScreen, AccessPending, NoAccess } from "../screens/StatusScreens";
 import StudentDetail from "../screens/StudentDetail";
 import QrAttendance from "../screens/QrAttendance";
 import Reports from "../screens/Reports";
 import SettingsScreen from "../screens/SettingsScreen";
+import TeacherTabs from "../teacher/TeacherTabs";
+import ScheduleForm from "../teacher/ScheduleForm";
+import SectionDetail from "../teacher/SectionDetail";
+import StudentGate from "../student/StudentGate";
 
 const Stack = createNativeStackNavigator();
 const hidden = { headerShown: false };
@@ -23,8 +27,16 @@ export default function RootNavigator() {
     screens = <Stack.Screen name="Login" component={Login} options={hidden} />;
   } else if (!profile) {
     screens = <Stack.Screen name="AccessPending" component={AccessPending} options={hidden} />;
-  } else if (profile.role === "teacher" || profile.role === "student") {
-    screens = <Stack.Screen name="RoleLanding" component={RoleLanding} options={hidden} />;
+  } else if (profile.role === "teacher") {
+    screens = (
+      <>
+        <Stack.Screen name="TeacherTabs" component={TeacherTabs} options={hidden} />
+        <Stack.Screen name="ScheduleForm" component={ScheduleForm} options={{ title: "Schedule" }} />
+        <Stack.Screen name="SectionDetail" component={SectionDetail} options={({ route }) => ({ title: route.params.title })} />
+      </>
+    );
+  } else if (profile.role === "student") {
+    screens = <Stack.Screen name="StudentGate" component={StudentGate} options={hidden} />;
   } else if (profile.role !== "admin") {
     screens = <Stack.Screen name="NoAccess" component={NoAccess} options={hidden} />;
   } else {
