@@ -15,6 +15,14 @@ export const addDays = (iso, n) => {
   return toISODate(d);
 };
 
+// First day of the month before, and last day of the month after, the month containing `iso`.
+export function monthRange(iso) {
+  const d = parseISODate(iso);
+  const start = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  const end = new Date(d.getFullYear(), d.getMonth() + 2, 0);
+  return [toISODate(start), toISODate(end)];
+}
+
 export const prettyDate = (iso) =>
   parseISODate(iso).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 

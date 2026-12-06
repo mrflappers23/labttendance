@@ -26,7 +26,11 @@ export async function fetchMySchedules() {
 
 // Scanning a lab code times the student in, or out if they are already in that lab.
 export async function scanLab(code) {
-  return check(await supabase.rpc("scan_lab", { p_qr: code.trim() }));
+  const r = check(await supabase.rpc("scan_lab", { p_qr: code.trim() }));
+  // the database answers these without raising an error, so that failed attempts can be counted
+  if (r?.action === "invalid") throw new Error("This QR code is not a LabTrack laboratory.");
+  if (r?.action === "blocked") throw new Error("Too many unrecognized scans. Please wait a few minutes and try again.");
+  return r;
 }
 
 export async function fetchMyAttendance(userId) {

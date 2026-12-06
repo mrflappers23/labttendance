@@ -1,56 +1,56 @@
-import { useState } from "react";
-import { View, Text } from "react-native";
+import { useCallback, useState } from "react";
+import { View, Text, ActivityIndicator } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import QRCode from "react-native-qrcode-svg";
-import { useData } from "../DataContext";
-import { Screen, Subtitle, Card, SectionTitle, Chip, Button, styles as ui } from "../ui";
-import { LABS } from "../data";
+import { supabase } from "../lib/supabase";
+import { Screen, Subtitle, Card, Button, styles as ui } from "../ui";
 import { colors } from "../theme";
 
+// Admin-only screen. The codes come from the database (admin_lab_codes), never from the app bundle.
+// The code text is deliberately not printed under the QR image.
 export default function QrAttendance() {
-  const { students, scan } = useData();
-  const [studentId, setStudentId] = useState(students[0].id);
-  const [lab, setLab] = useState(0);
-  const [message, setMessage] = useState("");
+  const [labs, setLabs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    const { data, error: err } = await supabase.rpc("admin_lab_codes");
+    if (err) setError(err.message);
+    else setLabs(data ?? []);
+    setLoading(false);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
   return (
     <Screen>
-      <Subtitle>Print each code and post it at the entrance of its laboratory.</Subtitle>
+      <Subtitle>Print each code and post it at the entrance of its laboratory. Do not share these codes digitally.</Subtitle>
 
-      {LABS.map((name, i) => (
-        <Card key={name} style={{ alignItems: "center", marginBottom: 12 }}>
+      {loading ? <ActivityIndicator size="large" color={colors.brand} style={{ marginTop: 24 }} /> : null}
+
+      {error ? (
+        <Card style={{ marginBottom: 12 }}>
+          <Text style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text>
+          <Button title="Try again" outline onPress={load} />
+        </Card>
+      ) : null}
+
+      {labs.map((lab) => (
+        <Card key={lab.id} style={{ alignItems: "center", marginBottom: 12 }}>
           <View style={{ backgroundColor: "#fff", padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-            <QRCode value={`labtrack:lab-${i + 1}`} size={150} />
+            <QRCode value={lab.qr_code} size={150} />
           </View>
-          <Text style={[ui.h2, { marginTop: 12 }]}>{name}</Text>
-          <Text style={ui.muted}>labtrack:lab-{i + 1}</Text>
+          <Text style={[ui.h2, { marginTop: 12 }]}>{lab.name}</Text>
         </Card>
       ))}
 
-      <Card>
-        <SectionTitle>Simulate a student scan</SectionTitle>
-        <Text style={[ui.muted, { marginBottom: 12 }]}>Scan once to time in. Scan the same lab again to time out.</Text>
-
-        <Text style={[ui.bold, { marginBottom: 8 }]}>Student</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
-          {students.map((s) => (
-            <Chip key={s.id} label={s.name} active={s.id === studentId} onPress={() => setStudentId(s.id)} />
-          ))}
-        </View>
-
-        <Text style={[ui.bold, { marginBottom: 8 }]}>Laboratory</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-          {LABS.map((l, i) => (
-            <Chip key={l} label={l} active={i === lab} onPress={() => setLab(i)} />
-          ))}
-        </View>
-
-        <Button title="Scan QR" onPress={() => setMessage(scan(studentId, lab))} />
-        {message ? (
-          <Text style={{ marginTop: 14, backgroundColor: colors.brandSoft, color: colors.brandDark, padding: 12, borderRadius: 10, fontWeight: "600", overflow: "hidden" }}>
-            {message}
-          </Text>
-        ) : null}
-      </Card>
+      {!loading && !error && !labs.length ? <Text style={ui.muted}>No laboratories found.</Text> : null}
     </Screen>
   );
 }

@@ -23,12 +23,24 @@ export function LoadingScreen() {
 
 // The user is logged in but has no row in the "profiles" table.
 export function AccessPending() {
-  const { profileError, signOut } = useAuth();
+  const { profileError, profileFailed, retryProfile, signOut } = useAuth();
+
+  if (profileFailed) {
+    return (
+      <Centered>
+        <Text style={s.title}>Could not load your account</Text>
+        <Text style={s.sub}>Check your internet connection and try again.</Text>
+        {profileError ? <Text style={s.err}>{profileError}</Text> : null}
+        <Button title="Try again" onPress={retryProfile} style={{ marginTop: 20, alignSelf: "stretch" }} />
+        <Button title="Sign Out" outline onPress={() => signOut().catch(console.error)} style={{ marginTop: 10, alignSelf: "stretch" }} />
+      </Centered>
+    );
+  }
+
   return (
     <Centered>
       <Text style={s.title}>Account setup required</Text>
       <Text style={s.sub}>Your account does not have an active LabTrack profile. Please contact the administrator.</Text>
-      {profileError ? <Text style={s.err}>{profileError}</Text> : null}
       <Button title="Sign Out" onPress={() => signOut().catch(console.error)} style={{ marginTop: 20 }} />
     </Centered>
   );

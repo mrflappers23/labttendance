@@ -73,11 +73,14 @@ export async function setStudentDisplayName(studentId, name) {
 export async function fetchLabs() {
   return check(await supabase.from("labs").select("id, name").order("name"));
 }
-export async function fetchSchedules() {
+// Only the dates between fromISO and toISO (YYYY-MM-DD), so the list never grows without limit.
+export async function fetchSchedules(fromISO, toISO) {
   return check(
     await supabase
       .from("lab_schedules")
       .select("id, section_id, lab_id, schedule_date, start_time, end_time, notes, labs(name), sections(name, subjects(code, name))")
+      .gte("schedule_date", fromISO)
+      .lte("schedule_date", toISO)
       .order("schedule_date")
       .order("start_time")
       .limit(1000)

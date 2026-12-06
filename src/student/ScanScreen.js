@@ -5,7 +5,6 @@ import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { useAuth } from "../auth/AuthContext";
 import { Screen, Subtitle, Card, SectionTitle, Button, Pill, styles as ui } from "../ui";
 import { colors } from "../theme";
-import Field from "../teacher/Field";
 import { fmtClock } from "../teacher/dateUtils";
 import { duration } from "../data";
 import { scanLab, fetchMyAttendance } from "./api";
@@ -19,9 +18,13 @@ export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [history, setHistory] = useState([]);
   const [result, setResult] = useState(null);
-  const [manual, setManual] = useState("");
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
+  const lastFailed = useRef({ code: null, at: 0 });
+
+  const release = () => {
+    locked.current = false;
+  };
 
   const loadHistory = useCallback(async () => {
     try {
@@ -37,22 +40,26 @@ export default function ScanScreen() {
     }, [loadHistory])
   );
 
+  // The camera calls this for every frame that shows a code, so the scanner stays locked while a scan is
+  // being sent, after a success (until "Scan another code"), and after a failure (until the message is closed).
   async function submit(code) {
-    if (locked.current || !code || !code.trim()) return;
-    locked.current = true; // stops the camera from scanning the same code twice
+    const clean = code && code.trim();
+    if (locked.current || !clean) return;
+    // the same code that just failed is ignored for 10 seconds, so a camera held on a bad code does not
+    // open the error message again and again
+    if (lastFailed.current.code === clean && Date.now() - lastFailed.current.at < 10000) return;
+    locked.current = true;
     setBusy(true);
     try {
-      const r = await scanLab(code);
+      const r = await scanLab(clean);
       setResult(r);
-      setManual("");
       loadHistory();
     } catch (e) {
-      Alert.alert("Scan failed", e.message);
+      lastFailed.current = { code: clean, at: Date.now() };
+      loadHistory(); // the scan may have been recorded even though the reply was lost
+      Alert.alert("Scan failed", e.message, [{ text: "OK", onPress: release }], { onDismiss: release });
     } finally {
       setBusy(false);
-      setTimeout(() => {
-        locked.current = false;
-      }, 2000);
     }
   }
 
@@ -98,7 +105,14 @@ export default function ScanScreen() {
               )}
             </>
           )}
-          <Button title="Scan another code" onPress={() => setResult(null)} style={{ marginTop: 18 }} />
+          <Button
+            title="Scan another code"
+            onPress={() => {
+              setResult(null);
+              release();
+            }}
+            style={{ marginTop: 18 }}
+          />
         </Card>
       ) : (
         <Card style={{ padding: 12, marginBottom: 12 }}>
@@ -121,13 +135,6 @@ export default function ScanScreen() {
           ) : null}
         </Card>
       )}
-
-      <Card style={{ marginBottom: 12 }}>
-        <SectionTitle style={{ marginBottom: 4 }}>Camera not working?</SectionTitle>
-        <Text style={[ui.muted, { marginBottom: 10 }]}>Type the lab code instead, for example labtrack:lab-1.</Text>
-        <Field label="Lab code" value={manual} onChangeText={setManual} placeholder="labtrack:lab-1" />
-        <Button title="Submit code" onPress={() => submit(manual)} disabled={busy || !manual.trim()} />
-      </Card>
 
       <SectionTitle style={{ marginBottom: 10 }}>Recent activity</SectionTitle>
       {history.map((h) => (

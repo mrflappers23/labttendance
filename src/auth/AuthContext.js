@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 const AuthContext = createContext(null);
@@ -9,19 +9,41 @@ export function AuthProvider({ children }) {
   const [authReady, setAuthReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [profileError, setProfileError] = useState("");
+  const [profileFailed, setProfileFailed] = useState(false); // true = the profile could not be loaded (network/server), not "missing"
+  const [profileTick, setProfileTick] = useState(0);
 
-  // Check whether a user is already logged in.
+  // Which user is signed in right now. `undefined` means "nothing reported yet", so the very first
+  // report (even "nobody is signed in") is always treated as a change.
+  const userIdRef = useRef(undefined);
+  const userId = session?.user?.id ?? null;
+
   useEffect(() => {
     let mounted = true;
 
+    // Used for the first session and for every later auth event.
+    // The loading screen and the profile reset happen only when the USER changes (login, logout,
+    // switching accounts). A token refresh brings a new session object for the same user, so it
+    // only updates the session and never unmounts the app.
+    function applySession(nextSession) {
+      if (!mounted) return;
+      const nextId = nextSession?.user?.id ?? null;
+      if (nextId !== userIdRef.current) {
+        userIdRef.current = nextId;
+        setProfile(null);
+        setProfileError("");
+        setProfileFailed(false);
+        setLoading(Boolean(nextId)); // load the profile before showing the app
+      }
+      setSession(nextSession);
+      setAuthReady(true);
+    }
+
+    // Check whether a user is already logged in.
     supabase.auth
       .getSession()
       .then(({ data, error }) => {
-        if (!mounted) return;
         if (error) console.error(error);
-        setSession(data.session);
-        setLoading(Boolean(data.session));
-        setAuthReady(true);
+        applySession(data.session);
       })
       .catch((error) => {
         if (!mounted) return;
@@ -30,20 +52,10 @@ export function AuthProvider({ children }) {
         setLoading(false);
       });
 
-    // Listen for login and logout events.
+    // Listen for login, logout and token refresh events.
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (nextSession) {
-        setLoading(true); // load the profile before showing the app
-      } else {
-        setProfile(null);
-        setProfileError("");
-        setLoading(false);
-      }
-      setSession(nextSession);
-      setAuthReady(true);
-    });
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => applySession(nextSession));
 
     return () => {
       mounted = false;
@@ -51,28 +63,19 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  // Load the profile belonging to the logged-in user.
+  // Load the profile belonging to the logged-in user. Runs when the user changes, not on token refresh.
   useEffect(() => {
+    if (!authReady || !userId) return;
     let active = true;
 
     async function loadProfile() {
-      if (!authReady) return;
-
-      if (!session) {
-        setProfile(null);
-        setProfileError("");
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
       setProfileError("");
-
+      setProfileFailed(false);
       try {
         const { data, error } = await supabase
           .from("profiles")
           .select("id, full_name, email, role")
-          .eq("id", session.user.id)
+          .eq("id", userId)
           .maybeSingle();
 
         if (error) throw error;
@@ -88,6 +91,7 @@ export function AuthProvider({ children }) {
         if (!active) return;
         setProfile(null);
         setProfileError(error.message);
+        setProfileFailed(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -97,7 +101,13 @@ export function AuthProvider({ children }) {
     return () => {
       active = false;
     };
-  }, [session, authReady]);
+  }, [userId, authReady, profileTick]);
+
+  // Lets the user try again after a failed profile load.
+  function retryProfile() {
+    setLoading(true);
+    setProfileTick((t) => t + 1);
+  }
 
   async function signOut() {
     const { error } = await supabase.auth.signOut({ scope: "local" });
@@ -110,6 +120,8 @@ export function AuthProvider({ children }) {
     profile,
     loading,
     profileError,
+    profileFailed,
+    retryProfile,
     signOut,
   };
 
