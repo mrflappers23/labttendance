@@ -15,8 +15,9 @@ export default function Students() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null); // { more: true } when only the next page failed
   const latest = useRef(0); // ignores answers that arrive after a newer request
+  const shown = useRef(""); // the search the rows on screen belong to
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(q.trim()), 350);
@@ -26,17 +27,32 @@ export default function Students() {
   const load = useCallback(
     async (offset) => {
       const id = ++latest.current;
-      if (offset === 0) setLoading(true);
-      else setLoadingMore(true);
-      setError("");
+      const first = offset === 0;
+      if (first) {
+        setLoading(true);
+        // A different search: drop the old rows now instead of showing them under the new search.
+        if (shown.current !== search) {
+          shown.current = search;
+          setRows([]);
+          setTotal(0);
+        }
+      } else {
+        setLoadingMore(true);
+      }
+      setError(null);
       try {
         const d = await fetchStudents(search, offset, PAGE);
         if (id !== latest.current) return;
         setTotal(d.total);
-        setRows((prev) => (offset === 0 ? d.rows : [...prev, ...d.rows]));
+        setRows((prev) => {
+          if (first) return d.rows;
+          // The list can shift while paging; never show the same student twice.
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...d.rows.filter((r) => !seen.has(r.id))];
+        });
       } catch (e) {
         console.warn("Students load failed:", e.message);
-        if (id === latest.current) setError("Could not load students. Check your connection and try again.");
+        if (id === latest.current) setError({ more: !first });
       } finally {
         if (id === latest.current) {
           setLoading(false);
@@ -78,6 +94,9 @@ export default function Students() {
               {total} {total === 1 ? "student" : "students"}
             </Text>
           ) : null}
+          {error && !error.more && rows.length ? (
+            <Text style={{ color: colors.danger, marginTop: 8 }}>Could not refresh. Showing the earlier results.</Text>
+          ) : null}
         </View>
       }
       ListEmptyComponent={
@@ -85,7 +104,7 @@ export default function Students() {
           <ActivityIndicator size="large" color={colors.brand} style={{ marginTop: 24 }} />
         ) : error ? (
           <Card>
-            <Text style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text>
+            <Text style={{ color: colors.danger, marginBottom: 10 }}>Could not load students. Check your connection and try again.</Text>
             <Button title="Try again" outline onPress={() => load(0)} />
           </Card>
         ) : (
@@ -95,7 +114,7 @@ export default function Students() {
       ListFooterComponent={
         loadingMore ? (
           <ActivityIndicator color={colors.brand} style={{ marginTop: 14 }} />
-        ) : error && rows.length ? (
+        ) : error?.more ? (
           <Button title="Could not load more. Tap to retry" outline onPress={() => load(rows.length)} style={{ marginTop: 14 }} />
         ) : null
       }

@@ -1,55 +1,107 @@
-import { View, Text, StyleSheet } from "react-native";
-import { useData } from "../DataContext";
-import { Screen, Subtitle, Card, SectionTitle, WeekChart, ProgressBar, styles as ui } from "../ui";
-import { LABS, lastDays, duration } from "../data";
+import { useCallback, useState } from "react";
+import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { Screen, Subtitle, Card, SectionTitle, WeekChart, ProgressBar, Button, styles as ui } from "../ui";
+import { parseISODate } from "../teacher/dateUtils";
+import { fetchReports } from "../admin/api";
 import { colors } from "../theme";
 
-export default function Reports() {
-  const { records } = useData();
-  const week = lastDays(records, 6);
-  const avgDaily = week.reduce((a, d) => a + d.students, 0) / week.length;
-  const finished = records.filter((r) => r.timeOut);
-  const avgMs = finished.length ? finished.reduce((a, r) => a + (r.timeOut - r.timeIn), 0) / finished.length : 0;
-  const perLab = LABS.map((name, i) => ({ name, count: records.filter((r) => r.lab === i).length }));
-  const top = [...perLab].sort((a, b) => b.count - a.count)[0];
+function fmtMinutes(m) {
+  const n = Math.max(0, Math.round(m || 0));
+  return n >= 60 ? `${Math.floor(n / 60)}h ${n % 60}m` : `${n}m`;
+}
 
-  const stats = [
-    { label: "Total sessions", value: String(records.length) },
-    { label: "Average daily attendance", value: avgDaily.toFixed(1) },
-    { label: "Average session length", value: duration(0, avgMs) },
-    { label: "Busiest laboratory", value: top.name },
-  ];
+export default function Reports() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+
+  // Reloads every time the screen is shown, and when "Try again" is pressed.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setError("");
+      fetchReports()
+        .then((d) => active && setData(d))
+        .catch((e) => {
+          console.warn("Reports load failed:", e.message);
+          if (active) setError(`Could not load the reports. (${e.message})`);
+        })
+        .finally(() => active && setLoading(false));
+      return () => {
+        active = false;
+      };
+    }, [tick])
+  );
+
+  function retry() {
+    setLoading(true);
+    setTick((t) => t + 1);
+  }
+
+  const week = (data?.week ?? []).map((d) => ({
+    label: parseISODate(d.day).toLocaleDateString("en-US", { weekday: "short" }),
+    students: d.students,
+    sessions: d.sessions,
+  }));
+  const perLab = data?.per_lab ?? [];
+  const top = perLab.reduce((best, l) => (!best || l.count > best.count ? l : best), null);
+  const avgDaily = week.length ? week.reduce((a, d) => a + d.students, 0) / week.length : 0;
+
+  const stats = data
+    ? [
+        { label: "Total sessions", value: Number(data.total_sessions).toLocaleString() },
+        { label: "Average daily attendance", value: avgDaily.toFixed(1) },
+        { label: "Average session length", value: fmtMinutes(data.avg_session_minutes) },
+        { label: "Busiest laboratory", value: top && top.count > 0 ? top.name : "–" },
+      ]
+    : [];
 
   return (
     <Screen>
       <Subtitle>Attendance averages and totals across the laboratories.</Subtitle>
 
-      <View style={s.grid}>
-        {stats.map((st) => (
-          <Card key={st.label} style={s.stat}>
-            <Text style={ui.muted}>{st.label}</Text>
-            <Text style={s.value}>{st.value}</Text>
-          </Card>
-        ))}
-      </View>
+      {loading && !data ? <ActivityIndicator size="large" color={colors.brand} style={{ marginTop: 24 }} /> : null}
 
-      <Card style={{ marginBottom: 12 }}>
-        <SectionTitle style={{ marginBottom: 14 }}>Attendance over the last 6 days</SectionTitle>
-        <WeekChart week={week} />
-      </Card>
+      {error ? (
+        <Card style={{ marginBottom: 12 }}>
+          <Text style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text>
+          <Button title="Try again" outline onPress={retry} />
+        </Card>
+      ) : null}
 
-      <Card>
-        <SectionTitle>Sessions per laboratory</SectionTitle>
-        {perLab.map((l) => (
-          <View key={l.name} style={{ marginTop: 14 }}>
-            <View style={[ui.row, { justifyContent: "space-between" }]}>
-              <Text style={{ color: colors.text }}>{l.name}</Text>
-              <Text style={ui.bold}>{l.count}</Text>
-            </View>
-            <ProgressBar pct={(l.count / Math.max(1, top.count)) * 100} />
+      {data ? (
+        <>
+          <View style={s.grid}>
+            {stats.map((st) => (
+              <Card key={st.label} style={s.stat}>
+                <Text style={ui.muted}>{st.label}</Text>
+                <Text style={s.value} numberOfLines={1}>{st.value}</Text>
+              </Card>
+            ))}
           </View>
-        ))}
-      </Card>
+
+          <Card style={{ marginBottom: 12 }}>
+            <SectionTitle style={{ marginBottom: 14 }}>Attendance over the last 7 days</SectionTitle>
+            <WeekChart week={week} />
+          </Card>
+
+          <Card>
+            <SectionTitle>Sessions per laboratory</SectionTitle>
+            {perLab.map((l) => (
+              <View key={l.id} style={{ marginTop: 14 }}>
+                <View style={[ui.row, { justifyContent: "space-between" }]}>
+                  <Text style={{ color: colors.text }}>{l.name}</Text>
+                  <Text style={ui.bold}>{Number(l.count).toLocaleString()}</Text>
+                </View>
+                <ProgressBar pct={(l.count / Math.max(1, top?.count ?? 0)) * 100} />
+              </View>
+            ))}
+            {!perLab.length && <Text style={[ui.muted, { marginTop: 12 }]}>No laboratories found.</Text>}
+          </Card>
+        </>
+      ) : null}
     </Screen>
   );
 }

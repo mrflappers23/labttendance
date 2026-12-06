@@ -36,3 +36,28 @@ export async function fetchLive() {
 export async function forceTimeOut(attendanceId) {
   return check(await supabase.rpc("admin_force_timeout", { p_attendance_id: attendanceId }));
 }
+
+// One page of attendance sessions, newest first. labId is null for "all labs".
+// cursor is null for the first page, otherwise { time_in, id } of the last row already shown.
+// Returns { total, has_more, labs, rows } (total and labs only come with the first page).
+export async function fetchRecords(search, labId, cursor, limit) {
+  return check(
+    await supabase.rpc("admin_records_list", {
+      p_search: search,
+      p_lab: labId,
+      p_limit: limit,
+      p_after_time: cursor?.time_in ?? null,
+      p_after_id: cursor?.id ?? null,
+    })
+  );
+}
+
+// Totals, the last 7 days, and sessions per laboratory.
+export async function fetchReports() {
+  return check(await supabase.rpc("admin_reports_summary", { p_tz: deviceTimeZone() }));
+}
+
+// Closes sessions that were never timed out and are over 24 hours old. Returns { closed: count }.
+export async function closeStaleSessions() {
+  return check(await supabase.rpc("admin_close_stale_sessions", { p_tz: deviceTimeZone() }));
+}
