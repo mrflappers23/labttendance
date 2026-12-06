@@ -1,29 +1,57 @@
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { useCallback, useState } from "react";
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
-import { useData } from "../DataContext";
-import { Screen, Subtitle, Card, SectionTitle, Avatar, WeekChart, styles as ui } from "../ui";
-import { LABS, sameDay, timeAgo, lastDays } from "../data";
+import { useNavigation, useFocusEffect } from "@react-navigation/native";
+import { Screen, Subtitle, Card, SectionTitle, Avatar, Button, WeekChart, styles as ui } from "../ui";
+import { timeAgo } from "../data";
+import { parseISODate } from "../teacher/dateUtils";
+import { fetchDashboard } from "../admin/api";
 import { colors } from "../theme";
 
 export default function Dashboard() {
   const navigation = useNavigation();
-  const { students, records, nameOf } = useData();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
 
-  const now = Date.now();
-  const presentToday = new Set(records.filter((r) => sameDay(r.timeIn, now)).map((r) => r.studentId)).size;
+  // Reloads every time the tab is shown, and when "Try again" is pressed.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setError("");
+      fetchDashboard()
+        .then((d) => active && setData(d))
+        .catch((e) => {
+          console.warn("Dashboard load failed:", e.message);
+          if (active) setError("Could not load the dashboard. Check your connection and try again.");
+        })
+        .finally(() => active && setLoading(false));
+      return () => {
+        active = false;
+      };
+    }, [tick])
+  );
 
-  const stats = [
-    { label: "Registered students", value: students.length, trend: "3.2%", icon: "people-outline", fg: "#059669", bg: "#ecfdf5" },
-    { label: "Present today", value: presentToday, trend: "8.4%", icon: "checkmark", fg: "#0284c7", bg: "#f0f9ff" },
-    { label: "Attendance records", value: records.length, trend: "8.1%", icon: "document-text-outline", fg: "#475569", bg: "#f1f5f9" },
-    { label: "Absent today", value: Math.max(0, students.length - presentToday), trend: "1.4%", icon: "time-outline", fg: "#d97706", bg: "#fffbeb" },
-  ];
+  function retry() {
+    setLoading(true);
+    setTick((t) => t + 1);
+  }
 
-  const events = records
-    .flatMap((r) => [{ t: r.timeIn, r, k: "in" }, ...(r.timeOut ? [{ t: r.timeOut, r, k: "out" }] : [])])
-    .sort((a, b) => b.t - a.t)
-    .slice(0, 5);
+  const stats = data
+    ? [
+        { label: "Registered students", value: data.total_students, icon: "people-outline", fg: "#059669", bg: "#ecfdf5" },
+        { label: "Present today", value: data.present_today, icon: "checkmark", fg: "#0284c7", bg: "#f0f9ff" },
+        { label: "In a lab now", value: data.in_lab_now, icon: "pulse-outline", fg: "#d97706", bg: "#fffbeb" },
+        { label: "Attendance records", value: data.total_records, icon: "document-text-outline", fg: "#475569", bg: "#f1f5f9" },
+      ]
+    : [];
+
+  const week = (data?.week ?? []).map((d) => ({
+    label: parseISODate(d.day).toLocaleDateString("en-US", { weekday: "short" }),
+    students: d.students,
+    sessions: d.sessions,
+  }));
 
   return (
     <Screen>
@@ -36,50 +64,59 @@ export default function Dashboard() {
         </Text>
       </View>
 
-      <View style={s.grid}>
-        {stats.map((st) => (
-          <Card key={st.label} style={s.stat}>
-            <View style={ui.row}>
-              <View style={[s.iconBox, { backgroundColor: st.bg }]}>
-                <Ionicons name={st.icon} size={20} color={st.fg} />
-              </View>
-              <View style={{ flex: 1 }} />
-              <Ionicons name="trending-up" size={14} color={colors.brand} />
-              <Text style={s.trend}>{st.trend}</Text>
-            </View>
-            <Text style={s.value}>{st.value.toLocaleString()}</Text>
-            <Text style={ui.muted}>{st.label}</Text>
+      {loading && !data ? <ActivityIndicator size="large" color={colors.brand} style={{ marginTop: 24 }} /> : null}
+
+      {error ? (
+        <Card style={{ marginBottom: 12 }}>
+          <Text style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text>
+          <Button title="Try again" outline onPress={retry} />
+        </Card>
+      ) : null}
+
+      {data ? (
+        <>
+          <View style={s.grid}>
+            {stats.map((st) => (
+              <Card key={st.label} style={s.stat}>
+                <View style={[s.iconBox, { backgroundColor: st.bg }]}>
+                  <Ionicons name={st.icon} size={20} color={st.fg} />
+                </View>
+                <Text style={s.value}>{Number(st.value).toLocaleString()}</Text>
+                <Text style={ui.muted}>{st.label}</Text>
+              </Card>
+            ))}
+          </View>
+
+          <Card style={{ marginBottom: 12 }}>
+            <SectionTitle>Weekly attendance</SectionTitle>
+            <Text style={[ui.muted, { marginBottom: 14 }]}>Students present per day, last 7 days</Text>
+            <WeekChart week={week} />
           </Card>
-        ))}
-      </View>
 
-      <Card style={{ marginBottom: 12 }}>
-        <SectionTitle>Weekly attendance</SectionTitle>
-        <Text style={[ui.muted, { marginBottom: 14 }]}>Students present per day</Text>
-        <WeekChart week={lastDays(records, 6)} />
-      </Card>
-
-      <Card>
-        <View style={[ui.row, { justifyContent: "space-between" }]}>
-          <View>
-            <SectionTitle>Recent activity</SectionTitle>
-            <Text style={ui.muted}>Latest QR scan events</Text>
-          </View>
-          <Pressable onPress={() => navigation.navigate("Live")}>
-            <Text style={{ color: colors.brand, fontWeight: "700" }}>View live</Text>
-          </Pressable>
-        </View>
-        {events.map((e, i) => (
-          <View key={i} style={[ui.row, s.event]}>
-            <Avatar name={nameOf(e.r.studentId)} />
-            <View style={{ flex: 1 }}>
-              <Text style={ui.bold} numberOfLines={1}>{nameOf(e.r.studentId)}</Text>
-              <Text style={ui.muted} numberOfLines={1}>scanned {e.k} of {LABS[e.r.lab]}</Text>
+          <Card>
+            <View style={[ui.row, { justifyContent: "space-between" }]}>
+              <View>
+                <SectionTitle>Recent activity</SectionTitle>
+                <Text style={ui.muted}>Latest QR scan events</Text>
+              </View>
+              <Pressable onPress={() => navigation.navigate("Live")}>
+                <Text style={{ color: colors.brand, fontWeight: "700" }}>View live</Text>
+              </Pressable>
             </View>
-            <Text style={{ fontSize: 12, color: colors.faint }}>{timeAgo(e.t)}</Text>
-          </View>
-        ))}
-      </Card>
+            {data.recent.map((e, i) => (
+              <View key={i} style={[ui.row, s.event]}>
+                <Avatar name={e.student} />
+                <View style={{ flex: 1 }}>
+                  <Text style={ui.bold} numberOfLines={1}>{e.student}</Text>
+                  <Text style={ui.muted} numberOfLines={1}>scanned {e.kind} of {e.lab ?? "a laboratory"}</Text>
+                </View>
+                <Text style={{ fontSize: 12, color: colors.faint }}>{timeAgo(new Date(e.at).getTime())}</Text>
+              </View>
+            ))}
+            {!data.recent.length && <Text style={[ui.muted, { marginTop: 12 }]}>No scans yet.</Text>}
+          </Card>
+        </>
+      ) : null}
     </Screen>
   );
 }
@@ -89,7 +126,6 @@ const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   stat: { width: "48.5%", marginBottom: 12, padding: 14 },
   iconBox: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  trend: { fontSize: 12, fontWeight: "700", color: colors.brand, marginLeft: 3 },
   value: { fontSize: 28, fontWeight: "700", color: colors.text, marginTop: 14 },
   event: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#f1f5f9", marginTop: 4 },
 });
